@@ -1,0 +1,121 @@
+{
+  "id": "dkMJSmgtq8YOoFGl",
+  "name": "01b · LeadFlow: formulário de contato",
+  "description": "Formulário público de contato da Aurora Sistemas. Entrega os campos ao workflow 01 (captura), que normaliza, valida, deduplica, registra e dispara o processamento. Fica separado porque o n8n não permite Form Trigger junto com Respond to Webhook.",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Fale com a Aurora Sistemas",
+        "formDescription": "Conte o que a sua empresa precisa e um especialista entra em contato.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Nome",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "E-mail",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Telefone"
+            },
+            {
+              "fieldLabel": "Empresa"
+            },
+            {
+              "fieldLabel": "CNPJ",
+              "placeholder": "Opcional: 00.000.000/0000-00"
+            },
+            {
+              "fieldLabel": "CEP",
+              "placeholder": "Opcional: 00000-000"
+            },
+            {
+              "fieldLabel": "Mensagem",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Enviar",
+          "path": "fale-com-a-aurora",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Obrigado! Recebemos o seu contato e um especialista da Aurora Sistemas vai falar com você em breve."
+            }
+          }
+        }
+      },
+      "id": "c9b37f64-a843-4f79-9723-d8d60c1fa657",
+      "name": "Formulário de contato",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "741b6f0b-f19d-4a8d-8d3e-f695937b64fd"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "r7fSXcX0aiK1wWmv"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "f20e1ddd-1ade-4b01-904f-d3c5eec39388",
+      "name": "Registrar e processar lead (workflow 01)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Formulário de contato": {
+      "main": [
+        [
+          {
+            "node": "Registrar e processar lead (workflow 01)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Bs57vpr1BC4t4KOA",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

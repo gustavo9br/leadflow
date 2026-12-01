@@ -1,0 +1,119 @@
+{
+  "id": "mQ2c6eFI9joG2VSE",
+  "name": "04 · LeadFlow: monitor de SLA",
+  "description": "A cada 10 minutos procura leads encaminhados sem contato cujo prazo (SLA) vence em até 30 minutos ou já venceu, registra o evento na trilha (uma única vez por tipo) e alerta o responsável no Telegram com o link para registrar o contato.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "2eff8a73-0a51-4150-bf83-dc9abcb4febb",
+      "name": "A cada 10 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "8efb9358-a43e-4383-a398-a999871a4d56",
+      "name": "Buscar prazos em risco ou vencidos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "WITH alvo AS (SELECT l.id, l.protocolo, l.empresa, l.ia_score, l.sla_ate, v.nome AS vendedor, v.telegram_chat_id, CASE WHEN l.sla_ate < now() THEN 'sla_violado' ELSE 'sla_em_risco' END AS tipo FROM leads l LEFT JOIN vendedores v ON v.id = l.vendedor_id WHERE l.status = 'encaminhado' AND l.contatado_em IS NULL AND l.sla_ate < now() + interval '30 minutes' AND NOT EXISTS (SELECT 1 FROM eventos e WHERE e.lead_id = l.id AND e.tipo = CASE WHEN l.sla_ate < now() THEN 'sla_violado' ELSE 'sla_em_risco' END) ORDER BY l.sla_ate LIMIT 20), ins AS (INSERT INTO eventos (lead_id, tipo, ator, detalhe, execucao_id) SELECT id, tipo, 'sistema', jsonb_build_object('vendedor', vendedor, 'sla_ate', sla_ate), $1 FROM alvo) SELECT id, protocolo, empresa, ia_score, vendedor, telegram_chat_id, tipo, to_char(sla_ate AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS sla FROM alvo",
+        "options": {
+          "queryReplacement": "={{ String($execution.id) }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "440ac35a-b459-4f83-bfa7-e480424d9196",
+      "name": "Alertar no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.telegram_chat_id || $env.GESTOR_TELEGRAM_CHAT_ID || $env.APROVADOR_TELEGRAM_CHAT_ID }}",
+        "text": "={{ ($json.tipo === 'sla_violado' ? '🚨 <b>Prazo vencido</b> · ' : '⏳ <b>Prazo acabando</b> · ') + $json.protocolo + '\\n' + ($json.empresa || 'Empresa não informada') + ' · score ' + $json.ia_score + '\\nResponsável: ' + ($json.vendedor || 'sem vendedor') + ' · prazo ' + $json.sla + '\\n\\n🔗 Registrar contato: ' + ($env.BASE_URL_PUBLICA || 'https://aiops.gustavomartins.dev') + '/form/registrar-contato?Protocolo=' + $json.protocolo }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "09e74e9b-7b36-4878-a569-fb5a47a82b65",
+      "credentials": {
+        "telegramApi": {
+          "id": "QkuMuD7HXzaW29Ve",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "A cada 10 minutos": {
+      "main": [
+        [
+          {
+            "node": "Buscar prazos em risco ou vencidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar prazos em risco ou vencidos": {
+      "main": [
+        [
+          {
+            "node": "Alertar no Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Bs57vpr1BC4t4KOA"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

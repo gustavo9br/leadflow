@@ -1,0 +1,170 @@
+{
+  "id": "gQ1Z2JjlXE60Mve5",
+  "name": "[Apoio] LeadFlow: consultas ao banco",
+  "description": "Consultas somente leitura (credencial LEADS_APP): leads recentes, trilha de auditoria, falhas, KPIs e carga dos vendedores. Usado para conferir os testes e mostrar evidências no vídeo.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "69f9ea20-0acf-4330-b1f0-abb60498cbd8",
+      "name": "Consultar",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        384
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "af8d3187-2d6f-4d58-bff2-78a529a77102",
+      "name": "Leads recentes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT l.protocolo, l.canal, l.status, l.ia_score AS score, l.ia_classificacao AS classif, l.ia_intencao AS intencao, l.regra_roteamento AS regra, l.uf, l.porte, v.nome AS vendedor, l.enriq_status AS enriq, to_char(l.sla_ate AT TIME ZONE 'America/Sao_Paulo','DD/MM HH24:MI') AS sla, left(l.ia_resumo, 90) AS resumo FROM leads l LEFT JOIN vendedores v ON v.id = l.vendedor_id ORDER BY l.id DESC LIMIT 20"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "e377d54b-3dfd-4a4a-922b-a4a051fbc7a0",
+      "name": "Trilha de auditoria",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT l.protocolo, e.tipo, e.ator, to_char(e.criado_em AT TIME ZONE 'America/Sao_Paulo','HH24:MI:SS') AS hora, left(e.detalhe::text, 140) AS detalhe FROM eventos e JOIN leads l ON l.id = e.lead_id ORDER BY e.id DESC LIMIT 40"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "78ddff35-319c-466d-b1da-c4d581df13c9",
+      "name": "Falhas e entradas rejeitadas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        384
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT id, tipo, workflow, no, left(mensagem, 120) AS mensagem, to_char(criado_em AT TIME ZONE 'America/Sao_Paulo','DD/MM HH24:MI:SS') AS quando FROM falhas ORDER BY id DESC LIMIT 20"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "c1ad1763-d44f-4c0d-9485-24e4a8f785f1",
+      "name": "Indicadores (v_kpis)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        576
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT * FROM v_kpis"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "f4f44423-a819-4e7e-aedb-ea1271545398",
+      "name": "Carga dos vendedores",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        768
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT nome, equipe, ufs, leads_abertos FROM v_carga_vendedores ORDER BY id"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Consultar": {
+      "main": [
+        [
+          {
+            "node": "Leads recentes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Trilha de auditoria",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Falhas e entradas rejeitadas",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Indicadores (v_kpis)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Carga dos vendedores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

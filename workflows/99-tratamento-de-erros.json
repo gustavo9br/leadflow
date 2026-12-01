@@ -1,0 +1,130 @@
+{
+  "id": "Bs57vpr1BC4t4KOA",
+  "name": "99 · LeadFlow: tratamento de erros",
+  "description": "Error workflow do LeadFlow: grava a falha na tabela falhas (dead-letter) e avisa o gestor no Telegram. Os dois passos são independentes: se um falhar, o outro ainda roda.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "e6b62022-6495-4d5f-a8d3-0f8736cbf3cf",
+      "name": "Falha em workflow do LeadFlow",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8e151c47-f1eb-4a6d-a9fb-ab2e9112fe1a",
+      "name": "Resumir falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const e = $input.first().json;\nconst ex = e.execution || {};\nconst wf = e.workflow || {};\nconst msg = String((ex.error && ex.error.message) || 'Erro sem mensagem');\nconst no = ex.lastNodeExecuted || (ex.error && ex.error.node && ex.error.node.name) || null;\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst linhas = [\n  '⚠️ <b>Falha no LeadFlow</b>',\n  '<b>Workflow:</b> ' + esc(wf.name),\n  '<b>Nó:</b> ' + esc(no),\n  '<b>Erro:</b> ' + esc(msg.slice(0, 300)),\n  '<b>Execução:</b> ' + esc(ex.id) + (ex.url ? ' · ' + esc(ex.url) : '')\n];\nreturn [{ json: {\n  workflow: wf.name || null,\n  no,\n  mensagem: msg.slice(0, 500),\n  execucao_id: ex.id ? String(ex.id) : null,\n  payload: { workflow_id: wf.id || null, execution_url: ex.url || null, modo: ex.mode || null },\n  telegram: linhas.join('\\n')\n} }];"
+      }
+    },
+    {
+      "id": "75f832fe-8456-4a7e-9e6a-1bb83fed94b8",
+      "name": "Avisar gestor no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.GESTOR_TELEGRAM_CHAT_ID || $env.APROVADOR_TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "666da129-7ec4-4ca4-a079-f7c51e54e643",
+      "credentials": {
+        "telegramApi": {
+          "id": "QkuMuD7HXzaW29Ve",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "id": "c4988ba7-b51d-4ec8-b167-816701985d52",
+      "name": "Registrar falha no banco",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO falhas (tipo, workflow, no, mensagem, payload, execucao_id) VALUES ('execucao', $1, $2, $3, $4::jsonb, $5) RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [ $json.workflow, $json.no, $json.mensagem, JSON.stringify($json.payload), $json.execucao_id ] }}"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Falha em workflow do LeadFlow": {
+      "main": [
+        [
+          {
+            "node": "Resumir falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir falha": {
+      "main": [
+        [
+          {
+            "node": "Avisar gestor no Telegram",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Registrar falha no banco",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

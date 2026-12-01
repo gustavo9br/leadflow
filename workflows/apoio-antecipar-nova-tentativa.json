@@ -1,0 +1,66 @@
+{
+  "id": "rIzhPzFoBWL2kkur",
+  "name": "[Apoio] LeadFlow: antecipar nova tentativa",
+  "description": "Faz leads em 'aguardando_enriquecimento' ficarem elegíveis agora, sem esperar o prazo de 10 minutos. Uso em demonstração e teste.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "77e7cfad-94e5-43ef-a43b-0556e4ff4588",
+      "name": "Antecipar",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "1e66bef0-d1f9-41ec-9808-7941a8888848",
+      "name": "Antecipar nova tentativa",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "UPDATE leads SET enriq_proxima_em = now() WHERE status = 'aguardando_enriquecimento' RETURNING protocolo, enriq_tentativas, enriq_erro"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Antecipar": {
+      "main": [
+        [
+          {
+            "node": "Antecipar nova tentativa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

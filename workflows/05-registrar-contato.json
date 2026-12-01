@@ -1,0 +1,115 @@
+{
+  "id": "2IRVjjK8yXP3XlOI",
+  "name": "05 · LeadFlow: registrar contato do vendedor",
+  "description": "Formulário que o vendedor abre pelo link do Telegram para registrar o contato com o lead: fecha o SLA, pode descartar o lead e grava o evento na trilha de auditoria. Protocolo inválido vira registro em falhas.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b057a6ed-cca9-41f6-affb-409f631f3f3f",
+      "name": "Formulário: registrar contato",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "formTitle": "Registrar contato com o lead",
+        "formDescription": "Use depois de falar com o lead. O registro fecha o prazo de atendimento (SLA) e entra na trilha de auditoria.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Protocolo",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "LD-000000-00000"
+            },
+            {
+              "fieldLabel": "Resultado",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Contato realizado"
+                  },
+                  {
+                    "option": "Lead descartado"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Observações",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "path": "registrar-contato",
+          "appendAttribution": false,
+          "buttonLabel": "Registrar",
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Registro recebido. O prazo de atendimento foi atualizado."
+            }
+          }
+        }
+      },
+      "webhookId": "7ac8a27c-aded-45cb-84d2-43d093ecad6c"
+    },
+    {
+      "id": "7eeb0497-15bf-41d4-8678-54440f82bc4f",
+      "name": "Registrar contato e auditar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "WITH l AS (UPDATE leads SET contatado_em = COALESCE(contatado_em, now()), status = CASE WHEN $2 = 'Lead descartado' THEN 'descartado' ELSE status END WHERE protocolo = upper(trim($1)) AND status = 'encaminhado' RETURNING id, protocolo), ev AS (INSERT INTO eventos (lead_id, tipo, ator, detalhe, execucao_id) SELECT id, CASE WHEN $2 = 'Lead descartado' THEN 'lead_descartado_pelo_vendedor' ELSE 'contato_registrado' END, 'vendedor', $3::jsonb, $4 FROM l), fl AS (INSERT INTO falhas (tipo, workflow, no, mensagem, payload, execucao_id) SELECT 'validacao', '05 · LeadFlow: registrar contato', 'Registrar contato e auditar', 'protocolo inexistente ou lead não está encaminhado: ' || $1, $3::jsonb, $4 WHERE NOT EXISTS (SELECT 1 FROM l)) SELECT (SELECT count(*) FROM l)::int AS atualizados",
+        "options": {
+          "queryReplacement": "={{ [ $json['Protocolo'], $json['Resultado'], JSON.stringify({ resultado: $json['Resultado'], observacoes: String($json['Observações'] || '').slice(0, 1000) }), String($execution.id) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Formulário: registrar contato": {
+      "main": [
+        [
+          {
+            "node": "Registrar contato e auditar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Bs57vpr1BC4t4KOA"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

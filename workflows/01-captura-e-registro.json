@@ -1,0 +1,577 @@
+{
+  "id": "r7fSXcX0aiK1wWmv",
+  "name": "01 · LeadFlow: captura e registro de leads",
+  "description": "Entrada do LeadFlow: recebe leads por formulário, webhook (Header Auth) e e-mail (Gmail), normaliza e valida, deduplica em 24 h, registra no Postgres com trilha de auditoria e dispara o núcleo de enriquecimento/IA/roteamento.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a312671b-829a-4597-81ca-eddbac64fc7d",
+      "name": "Normalizar entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;\nconst txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n);\nconst saida = [];\n\nfor (const item of $input.all()) {\n  const j = item.json;\n  let canal, f = {}, bruto = {}, gmailId = null, extraMotivo = null;\n\n  if (j.body !== undefined && j.headers !== undefined) {\n    canal = 'webhook';\n    const b = (j.body && typeof j.body === 'object' && !Array.isArray(j.body)) ? j.body : {};\n    f = { nome: b.nome != null ? b.nome : b.name, email: b.email != null ? b.email : b['e-mail'], telefone: b.telefone != null ? b.telefone : b.phone, empresa: b.empresa != null ? b.empresa : b.company, cnpj: b.cnpj, cep: b.cep, mensagem: b.mensagem != null ? b.mensagem : b.message };\n    bruto = b;\n  } else if (j.subject !== undefined || j.from !== undefined) {\n    canal = 'email';\n    const rem = (j.from && j.from.value && j.from.value[0]) || {};\n    gmailId = j.id || null;\n    let corpo = String(j.text || '').trim();\n    if (!corpo && j.textAsHtml) corpo = String(j.textAsHtml).replace(/<[^>]+>/g, ' ');\n    if (!corpo) corpo = String(j.snippet || '');\n    corpo = corpo.split(/\\r?\\n(?:Em .{5,90} escreveu:|On .{5,90} wrote:|-----Original Message-----)/)[0].trim();\n    const cnpjM = corpo.match(/\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}/);\n    const semCnpj = cnpjM ? corpo.replace(cnpjM[0], ' ') : corpo;\n    const cepM = semCnpj.match(/\\b\\d{5}-?\\d{3}\\b/);\n    const semCep = cepM ? semCnpj.replace(cepM[0], ' ') : semCnpj;\n    const telM = semCep.match(/(?:\\+?55\\s?)?\\(?\\d{2}\\)?\\s?9?\\d{4}[-\\s]?\\d{4}/);\n    f = { nome: rem.name || '', email: rem.address || '', telefone: telM ? telM[0] : '', empresa: '', cnpj: cnpjM ? cnpjM[0] : '', cep: cepM ? cepM[0] : '', mensagem: (j.subject ? j.subject + '\\n\\n' : '') + corpo };\n    bruto = { assunto: j.subject || null, remetente: rem.address || null, gmail_id: gmailId };\n    if (/^(no-?reply|mailer-daemon|postmaster|notifications?)@/i.test(rem.address || '')) extraMotivo = 'remetente automático';\n  } else {\n    canal = 'formulario';\n    f = { nome: j['Nome'], email: j['E-mail'], telefone: j['Telefone'], empresa: j['Empresa'], cnpj: j['CNPJ'], cep: j['CEP'], mensagem: j['Mensagem'] };\n    bruto = { nome: f.nome, email: f.email, telefone: f.telefone, empresa: f.empresa, cnpj: f.cnpj, cep: f.cep, mensagem: f.mensagem, enviado_em: j.submittedAt || null };\n  }\n\n  const email = txt(f.email, 200).toLowerCase();\n  const mensagem = txt(f.mensagem, 5000);\n  const motivos = [];\n  if (!EMAIL_RE.test(email)) motivos.push('e-mail ausente ou inválido');\n  if (mensagem.length < 10) motivos.push('mensagem com menos de 10 caracteres');\n  if (extraMotivo) motivos.push(extraMotivo);\n  const brutoTxt = JSON.stringify(bruto);\n\n  saida.push({ json: {\n    canal, nome: txt(f.nome, 160), email, telefone: txt(f.telefone, 40), empresa: txt(f.empresa, 200),\n    cnpj: txt(f.cnpj, 30), cep: txt(f.cep, 15), mensagem,\n    dados_brutos: brutoTxt.length > 20000 ? { truncado: true } : bruto,\n    gmail_id: gmailId, valido: motivos.length === 0, motivos\n  } });\n}\nreturn saida;"
+      }
+    },
+    {
+      "id": "e75a4006-800e-4881-82b5-266da1199825",
+      "name": "Webhook de sites e sistemas",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leads",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "274e2571-5fec-4ee5-8f04-36809fb7bb00",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "z722oo8IceGx711R",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "id": "9d1f42c1-cf85-4d67-a838-95c398d7ff6c",
+      "name": "E-mails comerciais (Gmail)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        384
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "authentication": "oAuth2",
+        "event": "messageReceived",
+        "simple": false,
+        "maxResults": 10,
+        "filters": {
+          "q": "in:inbox subject:(orçamento OR proposta OR demonstração OR cotação OR \"falar com vendas\")",
+          "readStatus": "unread"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ZWLDfm9MTAl5sCnW",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "69d7c0f1-4830-49a5-a143-6b0cee7756fa",
+      "name": "Dados válidos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valido }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "c7c45d41-c54c-480e-9dc8-17ba051490ed",
+      "name": "Verificar duplicidade (24 h)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        672,
+        128
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "SELECT d.id AS duplicado_de, d.protocolo AS protocolo_original FROM (SELECT 1) x LEFT JOIN LATERAL (SELECT id, protocolo FROM leads WHERE dedupe_key = md5(lower($1) || '|' || coalesce(NULLIF($2,''),'') || '|' || left(lower($3),300)) AND criado_em > now() - interval '24 hours' AND status <> 'duplicado' ORDER BY id LIMIT 1) d ON true",
+        "options": {
+          "queryReplacement": "={{ [ $json.email, $json.cnpj, $json.mensagem ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "bce9f0b7-7885-4738-9f65-361a8e1a270d",
+      "name": "Registrar entrada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        896,
+        128
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "WITH n AS (INSERT INTO leads (canal, nome, email, telefone, empresa, cnpj, cep, mensagem, dedupe_key, dados_brutos, status, duplicado_de, enriq_status) VALUES ($1, NULLIF($2,''), $3, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''), NULLIF($7,''), $8, md5(lower($3) || '|' || coalesce(NULLIF($6,''),'') || '|' || left(lower($8),300)), $9::jsonb, CASE WHEN NULLIF($11,'') IS NULL THEN 'recebido' ELSE 'duplicado' END, NULLIF($11,'')::bigint, CASE WHEN NULLIF($11,'') IS NULL THEN 'pendente' ELSE 'nao_aplicavel' END) RETURNING id, protocolo, status) INSERT INTO eventos (lead_id, tipo, ator, detalhe, execucao_id) SELECT id, CASE WHEN status = 'duplicado' THEN 'lead_duplicado' ELSE 'lead_recebido' END, 'sistema', $10::jsonb, $12 FROM n RETURNING lead_id AS id, (SELECT protocolo FROM n) AS protocolo, (SELECT status FROM n) AS status",
+        "options": {
+          "queryReplacement": "={{ (() => { const n = $('Normalizar entrada').item.json; const dup = $json.duplicado_de ? String($json.duplicado_de) : ''; return [ n.canal, n.nome, n.email, n.telefone, n.empresa, n.cnpj, n.cep, n.mensagem, JSON.stringify(n.dados_brutos), JSON.stringify({ canal: n.canal, duplicado_de: dup || null, protocolo_original: $json.protocolo_original || null }), dup, String($execution.id) ]; })() }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "9c04d1d6-739e-4ad5-aa22-b6df34c784fc",
+      "name": "Montar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const n = $('Normalizar entrada').item.json;\nconst r = $json;\nif (!r.protocolo) {\n  return { json: { canal: n.canal, aceito: false, lead_id: null, http: 422, corpo: { ok: false, erro: 'dados_invalidos', detalhes: n.motivos } } };\n}\nif (r.status === 'duplicado') {\n  return { json: { canal: n.canal, aceito: false, lead_id: Number(r.id), http: 200, corpo: { ok: true, duplicado: true, protocolo: r.protocolo } } };\n}\nreturn { json: { canal: n.canal, aceito: true, lead_id: Number(r.id), http: 202, corpo: { ok: true, protocolo: r.protocolo, status: 'recebido' } } };"
+      }
+    },
+    {
+      "id": "2617f5f9-d707-4166-82ec-1beafc795cf4",
+      "name": "Registrar entrada rejeitada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        896,
+        320
+      ],
+      "parameters": {
+        "resource": "database",
+        "operation": "executeQuery",
+        "query": "INSERT INTO falhas (tipo, workflow, no, mensagem, payload, execucao_id) VALUES ('validacao', $1, 'Dados válidos?', $2, $3::jsonb, $4) RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [ $workflow.name, $json.motivos.join(\"; \"), JSON.stringify({ canal: $json.canal, dados: $json.dados_brutos }), String($execution.id) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "1zMNo1IVOQNh8TOs",
+          "name": "LEADS_APP"
+        }
+      }
+    },
+    {
+      "id": "130e9192-8b8c-49d8-b16b-301455eeb46d",
+      "name": "Resposta por canal",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1344,
+        176
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "webhook",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.canal }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "webhook"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "email",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.canal }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "email"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "formulario"
+        }
+      }
+    },
+    {
+      "id": "96926ee4-330b-4df1-946e-22d2db50c8fb",
+      "name": "Responder ao sistema de origem",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1568,
+        32
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.corpo }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      }
+    },
+    {
+      "id": "630b71c8-4d99-4d45-afdd-55fcc8185de0",
+      "name": "Lead novo para processar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        224
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Montar resposta').item.json.aceito }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "e07b9295-782b-4211-8835-cbfcd967f123",
+      "name": "Marcar e-mail como lido",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        224
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{ $('Normalizar entrada').item.json.gmail_id }}"
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "934c1f31-4d5b-4632-85f9-5d4acf27788a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ZWLDfm9MTAl5sCnW",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "237afa9d-878a-47f6-a1b3-888d1e7e33ce",
+      "name": "Enriquecer, qualificar e encaminhar",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2016,
+        224
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "auauzIoSmoVJK3sd"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $('Montar resposta').item.json.lead_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b516043d-9df0-40a5-a96d-6de2fcc2d1ab",
+      "name": "Receber do formulário (workflow 01b)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    }
+  ],
+  "connections": {
+    "Normalizar entrada": {
+      "main": [
+        [
+          {
+            "node": "Dados válidos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook de sites e sistemas": {
+      "main": [
+        [
+          {
+            "node": "Normalizar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mails comerciais (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Normalizar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados válidos?": {
+      "main": [
+        [
+          {
+            "node": "Verificar duplicidade (24 h)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar entrada rejeitada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar duplicidade (24 h)": {
+      "main": [
+        [
+          {
+            "node": "Registrar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar entrada": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar resposta": {
+      "main": [
+        [
+          {
+            "node": "Resposta por canal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar entrada rejeitada": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resposta por canal": {
+      "main": [
+        [
+          {
+            "node": "Responder ao sistema de origem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar e-mail como lido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lead novo para processar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder ao sistema de origem": {
+      "main": [
+        [
+          {
+            "node": "Lead novo para processar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead novo para processar?": {
+      "main": [
+        [
+          {
+            "node": "Enriquecer, qualificar e encaminhar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar e-mail como lido": {
+      "main": [
+        [
+          {
+            "node": "Lead novo para processar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receber do formulário (workflow 01b)": {
+      "main": [
+        [
+          {
+            "node": "Normalizar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Bs57vpr1BC4t4KOA"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "id": "X4s9aEyaKMa7HDsY",
+      "name": "Lead"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [
+    {
+      "id": "f5845f92-4fc1-4a8c-995f-b38802e5f700",
+      "name": "4 · Responder e disparar",
+      "nodeNames": [
+        "Resposta por canal",
+        "Responder ao sistema de origem",
+        "Marcar e-mail como lido",
+        "Lead novo para processar?",
+        "Enriquecer, qualificar e encaminhar"
+      ]
+    }
+  ]
+}

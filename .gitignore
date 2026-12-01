@@ -1,0 +1,6 @@
+secrets.env
+vps.env
+.env
+node_modules/
+*.local.ps1
+*.local.md
